@@ -1,0 +1,46 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": [
+      "ES2022",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "module": "ESNext",
+    "moduleResolution": "bundler",           // ← most important change for modern React + Vite
+
+    "jsx": "react-jsx",                      // correct for React 17+ new JSX transform
+    "jsxImportSource": "react",              // optional but recommended in some setups
+
+    "allowJs": true,
+    "skipLibCheck": true,
+    "isolatedModules": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+
+    "experimentalDecorators": true,
+    "useDefineForClassFields": false,
+
+    "moduleDetection": "force",
+
+    "types": [
+      "node",
+      "vite/client"
+    ],
+
+    "paths": {
+      "@/*": ["./*"]
+    }
+  },
+
+  "include": [
+    "src/**/*",           // ← make sure .tsx files are included
+    "**/*.ts",
+    "**/*.tsx"
+  ],
+
+  "exclude": [
+    "node_modules",
+    "dist"
+  ]
+}

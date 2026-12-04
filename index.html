@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Founder's Path - Startup Intelligence</title>
+    <link rel="icon" href="data:image/x-icon;base64," />
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=Playfair+Display:ital,wght@0,400;0,600;0,700;1,400&display=swap" rel="stylesheet">
+    <script>
+      tailwind.config = {
+        theme: {
+          extend: {
+            fontFamily: {
+              sans: ['Inter', 'sans-serif'],
+              serif: ['Playfair Display', 'serif'],
+            },
+            colors: {
+              earth: {
+                50: '#F5F4F0',
+                100: '#EBE9E4',
+                200: '#E3E1D9', // Main bg
+                300: '#D1CEC4',
+                400: '#B0AEA5',
+                500: '#9F9E91', // Card dark
+                600: '#8C8B7D',
+                700: '#6B6A5F',
+                800: '#4A4942',
+                900: '#2C2C28',
+              },
+              taupe: {
+                100: '#E6E4DD',
+                200: '#CUC9C0',
+                800: '#3E3D38',
+                900: '#1A1A1A',
+              }
+            },
+            borderRadius: {
+              'xl': '12px',
+              '2xl': '16px',
+              '3xl': '24px',
+            }
+          }
+        }
+      }
+    </script>
+  <script type="importmap">
+{
+  "imports": {
+    "@google/genai": "https://esm.sh/@google/genai@^1.41.0",
+    "react/": "https://esm.sh/react@^19.2.4/",
+    "react": "https://esm.sh/react@^19.2.4",
+    "react-dom/": "https://esm.sh/react-dom@^19.2.4/"
+  }
+}
+</script>
+<link rel="stylesheet" href="/index.css">
+</head>
+  <body class="bg-[#E3E1D9] text-[#1A1A1A] antialiased selection:bg-earth-400 selection:text-white">
+    <div id="root"></div>
+    <script type="module" src="/index.tsx"></script>
+  </body>
+</html>
