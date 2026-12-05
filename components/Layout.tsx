@@ -1,3 +1,5 @@
+import { useAuth } from '../context/AuthContext';
+import { useNavigate } from 'react-router-dom';
 import React, { useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 
@@ -8,6 +10,13 @@ interface LayoutProps {
 export const Layout: React.FC<LayoutProps> = ({ children }) => {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const location = useLocation();
+  const { user, signOut } = useAuth();
+const navigate = useNavigate();
+
+const handleLogout = async () => {
+  await signOut();
+  navigate('/login');
+};
 
   const navItems = [
     {
@@ -127,6 +136,14 @@ export const Layout: React.FC<LayoutProps> = ({ children }) => {
               </div>
             </div>
           </div>
+                      {user && (
+              <button
+                onClick={handleLogout}
+                className="w-full mt-4 px-4 py-3 rounded-xl text-sm font-medium text-earth-100 bg-red-700 hover:bg-red-800 transition-colors"
+              >
+                Logout
+              </button>
+            )}
         </div>
       </aside>
 

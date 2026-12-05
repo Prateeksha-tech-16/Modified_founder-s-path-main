@@ -143,7 +143,7 @@ export const CompanyDetail: React.FC<CompanyDetailProps> = ({ company, onBack })
                       <YAxis tick={{fontSize: 12}} axisLine={false} tickLine={false} tickFormatter={(value) => `$${value/1000}B`} />
                       <Tooltip 
                         contentStyle={{ backgroundColor: '#FFF', borderRadius: '8px', border: '1px solid #E5E7EB', boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)' }}
-                        formatter={(value: number) => [`$${(value/1000).toFixed(1)}B`, '']}
+                        formatter={(value) => [`$${((Number(value) || 0) / 1000).toFixed(1)}B`, '']}
                       />
                       <Legend />
                       <Bar dataKey="revenue" name="Revenue" fill="#D1D5DB" radius={[4, 4, 0, 0]} barSize={40} />
@@ -175,7 +175,7 @@ export const CompanyDetail: React.FC<CompanyDetailProps> = ({ company, onBack })
                       <YAxis tick={{fontSize: 12}} axisLine={false} tickLine={false} tickFormatter={(value) => `$${value/1000}B`} />
                       <Tooltip 
                         contentStyle={{ backgroundColor: '#FFF', borderRadius: '8px', border: '1px solid #E5E7EB' }}
-                        formatter={(value: number) => [`$${(value/1000).toFixed(1)}B`, 'Valuation']}
+                        formatter={(value) => [`$${((Number(value) || 0) / 1000).toFixed(1)}B`, 'Valuation']}
                       />
                       <Area type="monotone" dataKey="amount" stroke="#3B82F6" strokeWidth={3} fillOpacity={1} fill="url(#colorValuation)" />
                     </AreaChart>
@@ -333,7 +333,7 @@ export const CompanyDetail: React.FC<CompanyDetailProps> = ({ company, onBack })
                            <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
                          ))}
                        </Pie>
-                       <Tooltip formatter={(value: number) => `$${(value/1000).toFixed(1)}B`} />
+                       <Tooltip formatter={(value) => `$${((Number(value) || 0) / 1000).toFixed(1)}B`} />
                      </PieChart>
                    </ResponsiveContainer>
                    <div className="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 text-center">

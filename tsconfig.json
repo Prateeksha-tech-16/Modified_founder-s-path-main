@@ -37,7 +37,7 @@
     "src/**/*",           // ← make sure .tsx files are included
     "**/*.ts",
     "**/*.tsx"
-  ],
+, "scripts"  ],
 
   "exclude": [
     "node_modules",

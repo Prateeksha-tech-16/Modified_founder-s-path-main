@@ -1,82 +1,44 @@
-import { GoogleGenAI } from "@google/genai";
+
+import { supabase } from './supabase';
 import { CompanyData } from '../types';
 
-let ai: GoogleGenAI | null = null;
+async function callGemini(action: string, payload: Record<string, unknown>): Promise<string> {
+  const { data, error } = await supabase.functions.invoke('gemini-proxy', {
+    body: { action, ...payload },
+  });
 
-const getAI = () => {
-  if (!ai) {
-    ai = new GoogleGenAI({ apiKey: 'AIzaSyAgmG0iCYVKOJDrBijM3F6VDEU2_Thv1nA' });
+  if (error) {
+    console.error('Gemini function error:', error);
+    throw new Error(error.message || 'Unable to connect to AI service.');
   }
-  return ai;
-};
+
+  if (data?.error) {
+    throw new Error(data.error);
+  }
+
+  return data?.text || 'No response was generated.';
+}
 
 export const generateStartupAdvice = async (
   query: string,
   context?: string
 ): Promise<string> => {
-  const client = getAI();
-  if (!client) return "API Key not configured. Please check your environment settings.";
-
-  const systemInstruction = `
-    You are an elite Startup Advisor and Venture Capital Consultant. 
-    Your goal is to provide actionable, data-driven, and strategic advice to founders.
-    
-    Tone: Professional, encouraging, but realistic and critical when necessary.
-    
-    If the user asks about specific companies, analyze their history and strategies.
-    If the user asks about their own idea, use frameworks like SWOT, Lean Canvas, or Blue Ocean Strategy to give feedback.
-    
-    Keep responses concise and formatted with markdown (bullet points, bold text).
-  `;
-
   try {
-    const prompt = context
-      ? `Context: ${context}\n\nUser Question: ${query}`
-      : query;
-
-    const response = await client.models.generateContent({
-      model: 'gemini-2.5-flash',
-      contents: prompt,
-      config: {
-        systemInstruction: systemInstruction,
-      }
-    });
-
-    return response.text || "I couldn't generate a response at this time.";
+    return await callGemini('startup-advice', { query, context });
   } catch (error) {
-    console.error("Gemini API Error:", error);
-    return "I encountered an error while processing your request. Please try again.";
+    console.error('Startup Advice Error:', error);
+    return 'Unable to generate startup advice. Please try again.';
   }
 };
 
-export const analyzeCompanyWithAI = async (company: CompanyData): Promise<string> => {
-  const client = getAI();
-  if (!client) return "API Key not configured.";
-
-  const prompt = `
-    Analyze the startup strategy for ${company.name}.
-    
-    Data provided:
-    - Industry: ${company.industry}
-    - Market Gap: ${company.marketGap}
-    - Growth Strategy: ${company.growthStrategy}
-    - Key Success Factor: ${company.keySuccessFactor}
-    
-    Please provide a "Modern Application" analysis:
-    1. How would this strategy differ if started today in ${new Date().getFullYear()}?
-    2. What are the current threats to this business model?
-    3. One actionable takeaway for a new founder in this space.
-  `;
-
+export const analyzeCompanyWithAI = async (
+  company: CompanyData
+): Promise<string> => {
   try {
-    const response = await client.models.generateContent({
-      model: 'gemini-2.5-flash',
-      contents: prompt,
-    });
-    return response.text || "Analysis failed.";
+    return await callGemini('company-analysis', { company });
   } catch (error) {
-    console.error("Gemini Analysis Error:", error);
-    return "Unable to complete analysis.";
+    console.error('Company Analysis Error:', error);
+    return 'Unable to complete company analysis. Please try again.';
   }
 };
 
@@ -87,44 +49,16 @@ export const generateLaunchPlan = async (
   competitors: string[],
   economics: { price: string; frequency: string }
 ): Promise<string> => {
-  const client = getAI();
-  if (!client) return "API Key not configured.";
-
-  const prompt = `
-    I am launching a startup called "${name}" in the "${industry}" space.
-    
-    My Idea/Problem: "${description}"
-    
-    Economic Model:
-    - Price Point: ${economics.price}
-    - Frequency of Use: ${economics.frequency}
-    
-    Potential Competitors identified: ${competitors.join(', ') || "None explicitly matched"}.
-    
-    Please generate a 2026 Strategic Launch Plan. 
-    
-    CRITICAL FRAMEWORKS TO APPLY:
-    1. **Painkiller vs. Vitamin Test**: Explicitly categorize this idea. Is it a "Painkiller" (solving a $10k problem) or a "Vitamin" (nice-to-have)? Be critical.
-    2. **Generative Engine Optimization (GEO)**: Since search is moving to AI, how can this company become a "citation" in ChatGPT/Gemini answers?
-    3. **White Space Analysis**: The user selected ${economics.price} price and ${economics.frequency} frequency. Evaluate if this economic zone is viable or a "Dead Zone".
-    
-    OUTPUT FORMAT:
-    Use Markdown. Include sections for:
-    - **verdict**: (Painkiller or Vitamin) & Why.
-    - **differentiation**: How to beat competitors.
-    - **geo_strategy**: Specific content strategy to rank in AI results.
-    - **mvp_features**: Top 3 features.
-    - **risk_analysis**: Major pitfall.
-  `;
-
   try {
-    const response = await client.models.generateContent({
-      model: 'gemini-2.5-flash',
-      contents: prompt,
+    return await callGemini('launch-plan', {
+      name,
+      industry,
+      description,
+      competitors,
+      economics,
     });
-    return response.text || "Plan generation failed.";
   } catch (error) {
-    console.error("Launch Plan Error:", error);
-    return "Unable to generate launch plan.";
+    console.error('Launch Plan Error:', error);
+    return 'Unable to generate launch plan. Please try again.';
   }
 };

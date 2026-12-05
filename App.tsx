@@ -14,6 +14,11 @@ import { AiQueryResults } from './components/AiQueryResults';
 import { COMPANIES, FOUNDERS, MARKETING_STRATEGIES, STARTUP_GUIDE } from './constants';
 import { CompanyData, FounderProfile, MarketingIdea, GuideStep } from './types';
 import { FoundersCard } from './components/Founderscard';
+import { useAppData } from './context/DataContext';
+import Login from './components/Login';
+import Signup from './components/Signup';
+import ProtectedRoute from './components/ProtectedRoute';
+import { useAuth } from './context/AuthContext';
 
 function App() {
   const navigate = useNavigate();
@@ -104,6 +109,10 @@ function App() {
   return (
     <Layout>
       <Routes>
+        <Route path="/login" element={<Login />} />
+<Route path="/signup" element={<Signup />} />
+
+<Route element={<ProtectedRoute />}>
         <Route path="/" element={
           <div className="animate-fade-in space-y-5">
             <PageHeader
@@ -430,10 +439,12 @@ function App() {
             <AiQueryResults
               query={searchQuery}
               category={selectedCategory}
-              onBack={() => navigate('/')}
-            />
+              onBack={() => navigate('/')} 
+           />
+            
           </div>
-        } />
+                } />
+      </Route>
       </Routes>
     </Layout>
   );
@@ -456,23 +467,38 @@ const PageHeader = ({ title, description }: { title: string; description: string
   </div>
 );
 
-const CompaniesPage = ({ handleCompanyClick }: { handleCompanyClick: (c: CompanyData) => void }) => (
-  <div className="animate-fade-in">
-    <PageHeader
-      title="Market Intelligence"
-      description="Deep dive into competitor data and market gaps."
-    />
-    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-      {COMPANIES.map(company => (
-        <CompanyCard
-          key={company.id}
-          company={company}
-          onClick={() => handleCompanyClick(company)}
-        />
-      ))}
+
+const CompaniesPage = ({ handleCompanyClick }: { handleCompanyClick: (c: CompanyData) => void }) => {
+  const { companies, loading, error } = useAppData();
+
+  if (loading) {
+    return <p className="p-6 text-center">Loading companies...</p>;
+  }
+
+  if (error) {
+    return <p className="p-6 text-center text-red-500">Error: {error}</p>;
+  }
+
+  return (
+    <div className="animate-fade-in">
+      <PageHeader
+        title="Market Intelligence"
+        description="Deep dive into competitor data and market gaps."
+      />
+
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        {companies.map(company => (
+          <CompanyCard
+            key={company.id}
+            company={company}
+            onClick={() => handleCompanyClick(company)}
+          />
+        ))}
+      </div>
     </div>
-  </div>
-);
+  );
+};
+
 
 const CompanyDetailPage = () => {
   const { id } = useParams();
