@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { CompanyData } from '../types';
 import { analyzeCompanyWithAI } from '../services/geminiService';
+import { supabase } from '../services/supabase';
 import { 
   ComposedChart, 
   Line, 
@@ -35,6 +36,80 @@ const parseCurrency = (value: string): number => {
 export const CompanyDetail: React.FC<CompanyDetailProps> = ({ company, onBack }) => {
   const [aiAnalysis, setAiAnalysis] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [isBookmarked, setIsBookmarked] = useState(false);
+  const [bookmarkLoading, setBookmarkLoading] = useState(true);
+  const [bookmarkError, setBookmarkError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let isMounted = true;
+
+    const checkBookmark = async () => {
+      setBookmarkLoading(true);
+      setBookmarkError(null);
+
+      const { data: { user }, error: userError } = await supabase.auth.getUser();
+      if (userError || !user) {
+        if (isMounted) {
+          setIsBookmarked(false);
+          setBookmarkLoading(false);
+        }
+        return;
+      }
+
+      const { data, error } = await supabase
+        .from('saved_companies')
+        .select('id')
+        .eq('user_id', user.id)
+        .eq('company_id', String(company.id))
+        .maybeSingle();
+
+      if (isMounted) {
+        if (error) setBookmarkError(error.message);
+        setIsBookmarked(!!data);
+        setBookmarkLoading(false);
+      }
+    };
+
+    checkBookmark();
+    return () => { isMounted = false; };
+  }, [company.id]);
+
+  const handleBookmark = async () => {
+    setBookmarkLoading(true);
+    setBookmarkError(null);
+
+    const { data: { user }, error: userError } = await supabase.auth.getUser();
+    if (userError || !user) {
+      setBookmarkError('Please log in to save companies.');
+      setBookmarkLoading(false);
+      return;
+    }
+
+    if (isBookmarked) {
+      const { error } = await supabase
+        .from('saved_companies')
+        .delete()
+        .eq('user_id', user.id)
+        .eq('company_id', String(company.id));
+
+      if (error) setBookmarkError(error.message);
+      else setIsBookmarked(false);
+    } else {
+      const { error } = await supabase
+        .from('saved_companies')
+        .insert({
+          user_id: user.id,
+          company_id: String(company.id),
+          company_name: company.name,
+          company_data: company
+        });
+
+      if (error) setBookmarkError(error.message);
+      else setIsBookmarked(true);
+    }
+
+    setBookmarkLoading(false);
+  };
 
   const handleAiAnalysis = async () => {
     setLoading(true);
@@ -70,7 +145,7 @@ export const CompanyDetail: React.FC<CompanyDetailProps> = ({ company, onBack })
     <div className="animate-fade-in">
       <button 
         onClick={onBack}
-        className="mb-6 flex items-center text-taupe-800 hover:text-taupe-900 transition-colors text-sm font-medium"
+        className="mb-6 flex items-center text-taupe-800 hover:text-taupe-900 hover:-translate-y-0.5 transition-all duration-200 text-sm font-medium"
       >
         <svg className="w-4 h-4 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
@@ -95,7 +170,20 @@ export const CompanyDetail: React.FC<CompanyDetailProps> = ({ company, onBack })
                 </div>
               </div>
             </div>
-            <div className="flex gap-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="flex flex-col items-start gap-1">
+                <button
+                  type="button"
+                  onClick={handleBookmark}
+                  disabled={bookmarkLoading}
+                  className={`px-4 py-3 rounded-lg border text-sm font-semibold shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md disabled:opacity-60 ${isBookmarked ? 'bg-taupe-900 text-white border-taupe-900' : 'bg-earth-100 text-taupe-900 border-earth-300 hover:bg-earth-50'}`}
+                >
+                  {bookmarkLoading ? 'Please wait...' : isBookmarked ? '✓ Saved' : '☆ Save Company'}
+                </button>
+                {bookmarkError && (
+                  <p className="text-xs text-red-600 max-w-[220px]">{bookmarkError}</p>
+                )}
+              </div>
               <div className="px-5 py-2 bg-earth-100 rounded-lg border border-earth-300 shadow-sm">
                 <p className="text-[10px] text-taupe-500 uppercase tracking-wider font-bold mb-1">Total Funding</p>
                 <p className="font-bold text-taupe-900 text-lg">{company.funding}</p>
@@ -130,7 +218,7 @@ export const CompanyDetail: React.FC<CompanyDetailProps> = ({ company, onBack })
 
             {/* Financial Charts Section */}
             {financialData.length > 0 && (
-              <section className="bg-white p-6 rounded-xl border border-earth-300 shadow-sm">
+              <section className="bg-white p-6 rounded-xl border border-earth-300 shadow-sm transition-all duration-200 hover:-translate-y-1 hover:shadow-md">
                 <h3 className="text-sm font-bold text-taupe-900 uppercase tracking-wider mb-6 flex items-center">
                   <span className="w-2 h-2 rounded-full bg-emerald-600 mr-2"></span>
                   Financial Performance (Revenue vs Profit)
@@ -156,7 +244,7 @@ export const CompanyDetail: React.FC<CompanyDetailProps> = ({ company, onBack })
 
             {/* Valuation Growth Chart */}
             {valuationData.length > 0 && (
-              <section className="bg-white p-6 rounded-xl border border-earth-300 shadow-sm">
+              <section className="bg-white p-6 rounded-xl border border-earth-300 shadow-sm transition-all duration-200 hover:-translate-y-1 hover:shadow-md">
                 <h3 className="text-sm font-bold text-taupe-900 uppercase tracking-wider mb-6 flex items-center">
                   <span className="w-2 h-2 rounded-full bg-blue-600 mr-2"></span>
                   Valuation Growth Trajectory
@@ -265,11 +353,11 @@ export const CompanyDetail: React.FC<CompanyDetailProps> = ({ company, onBack })
                 Marketing & Channels
               </h3>
               <div className="grid sm:grid-cols-2 gap-4">
-                <div className="bg-earth-50 border border-earth-300 p-5 rounded-xl hover:border-taupe-400 transition-colors">
+                <div className="bg-earth-50 border border-earth-300 p-5 rounded-xl hover:border-taupe-400 hover:-translate-y-1 hover:shadow-md transition-all duration-200">
                   <h4 className="font-semibold text-taupe-900 mb-2 text-sm">Paid Acquisition</h4>
                   <p className="text-sm text-taupe-800 leading-relaxed">{company.marketing.paidAds}</p>
                 </div>
-                <div className="bg-earth-50 border border-earth-300 p-5 rounded-xl hover:border-taupe-400 transition-colors">
+                <div className="bg-earth-50 border border-earth-300 p-5 rounded-xl hover:border-taupe-400 hover:-translate-y-1 hover:shadow-md transition-all duration-200">
                   <h4 className="font-semibold text-taupe-900 mb-2 text-sm">Organic Growth</h4>
                   <p className="text-sm text-taupe-800 leading-relaxed">{company.marketing.organic}</p>
                 </div>
@@ -405,7 +493,7 @@ export const CompanyDetail: React.FC<CompanyDetailProps> = ({ company, onBack })
                  <button 
                    onClick={handleAiAnalysis}
                    disabled={loading}
-                   className="w-full py-2.5 px-4 bg-taupe-900 text-white rounded-lg hover:bg-black transition-all disabled:opacity-50 flex items-center justify-center font-medium text-sm shadow-sm"
+                   className="w-full py-2.5 px-4 bg-taupe-900 text-white rounded-lg hover:bg-black hover:-translate-y-0.5 hover:shadow-md transition-all duration-200 disabled:opacity-50 flex items-center justify-center font-medium text-sm shadow-sm"
                  >
                    {loading ? (
                      <>

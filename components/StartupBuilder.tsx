@@ -1,10 +1,34 @@
 
 import React, { useRef, useState } from 'react';
 import { COMPANIES } from '../constants';
-import { generateLaunchPlan } from '../services/geminiService';
+import {
+  generateLaunchPlan,
+  generateStartupAdvice
+} from '../services/geminiService';
 import { CompanyData } from '../types';
 import { supabase } from '../services/supabase';
 import { useAuth } from '../context/AuthContext';
+
+type Scorecard = {
+  marketOpportunity: number;
+  problemSolutionFit: number;
+  competition: number;
+  revenuePotential: number;
+  scalability: number;
+  executionFeasibility: number;
+  overallScore: number;
+  verdict: string;
+  strengths: string[];
+  improvements: string[];
+};
+
+type CompanyComparison = {
+  companyName: string;
+  businessModel: string;
+  similarities: string[];
+  differences: string[];
+  lessons: string[];
+};
 
 export const StartupBuilder: React.FC = () => {
   const [step, setStep] = useState<'input' | 'analysis'>('input');
@@ -19,6 +43,8 @@ export const StartupBuilder: React.FC = () => {
 
   const [matchedCompetitors, setMatchedCompetitors] = useState<CompanyData[]>([]);
   const [launchPlan, setLaunchPlan] = useState('');
+  const [scorecard, setScorecard] = useState<Scorecard | null>(null);
+  const [companyComparisons, setCompanyComparisons] = useState<CompanyComparison[]>([]);
   const [loading, setLoading] = useState(false);
 
   const { user } = useAuth();
@@ -28,10 +54,8 @@ export const StartupBuilder: React.FC = () => {
   const [hasSaved, setHasSaved] = useState(false);
   const [analysisError, setAnalysisError] = useState('');
 
-  // Prevent multiple simultaneous save requests.
   const savingLock = useRef(false);
 
-  // Derived Economic State
   const isDeadZone =
     formData.price === 'Low' &&
     (formData.frequency === 'Once' || formData.frequency === 'Monthly');
@@ -49,6 +73,7 @@ export const StartupBuilder: React.FC = () => {
     }));
   };
 
+  // Find relevant companies from the existing database
   const findCompetitors = () => {
     const searchTerms = [
       ...formData.industry.toLowerCase().split(' '),
@@ -80,7 +105,184 @@ export const StartupBuilder: React.FC = () => {
       .map(item => item.company);
   };
 
-  // Generate AI Launch Plan
+  // Generate AI startup scorecard
+  const generateScorecard = async (
+    competitors: CompanyData[],
+    plan: string
+  ): Promise<Scorecard> => {
+    const prompt = `
+Evaluate this startup idea using the information below.
+
+Startup: ${formData.name}
+Industry: ${formData.industry}
+Description: ${formData.description}
+Price: ${formData.price}
+Frequency: ${formData.frequency}
+Competitors: ${competitors.map(c => c.name).join(', ') || 'Not identified'}
+Launch plan: ${plan.slice(0, 5000)}
+
+Score each category from 0 to 100:
+- marketOpportunity
+- problemSolutionFit
+- competition (higher means better competitive positioning)
+- revenuePotential
+- scalability
+- executionFeasibility
+
+Return ONLY valid JSON in this exact structure:
+{
+  "marketOpportunity": 0,
+  "problemSolutionFit": 0,
+  "competition": 0,
+  "revenuePotential": 0,
+  "scalability": 0,
+  "executionFeasibility": 0,
+  "verdict": "A short realistic verdict",
+  "strengths": ["Strength 1", "Strength 2"],
+  "improvements": ["Improvement 1", "Improvement 2"]
+}
+
+Use realistic scores. Do not invent market research or financial facts.
+`;
+
+    const response = await generateStartupAdvice(prompt);
+
+    const jsonText = response
+      .replace(/```json/gi, '')
+      .replace(/```/g, '')
+      .trim();
+
+    const start = jsonText.indexOf('{');
+    const end = jsonText.lastIndexOf('}');
+
+    if (start === -1 || end === -1) {
+      throw new Error('The AI returned an invalid scorecard.');
+    }
+
+    const parsed = JSON.parse(jsonText.slice(start, end + 1));
+
+    const categories = [
+      'marketOpportunity',
+      'problemSolutionFit',
+      'competition',
+      'revenuePotential',
+      'scalability',
+      'executionFeasibility'
+    ] as const;
+
+    const scores = {} as Record<typeof categories[number], number>;
+
+    categories.forEach(category => {
+      const value = Number(parsed[category]);
+
+      if (!Number.isFinite(value)) {
+        throw new Error(`Invalid score: ${category}`);
+      }
+
+      scores[category] = Math.max(0, Math.min(100, Math.round(value)));
+    });
+
+    const overallScore = Math.round(
+      categories.reduce((total, category) => total + scores[category], 0) / 6
+    );
+
+    return {
+      ...scores,
+      overallScore,
+      verdict: String(
+        parsed.verdict || 'Further validation is recommended.'
+      ),
+      strengths: Array.isArray(parsed.strengths)
+        ? parsed.strengths.slice(0, 4).map(String)
+        : [],
+      improvements: Array.isArray(parsed.improvements)
+        ? parsed.improvements.slice(0, 4).map(String)
+        : []
+    };
+  };
+
+  // Compare startup idea with existing companies
+  const generateCompanyComparisons = async (
+    competitors: CompanyData[]
+  ): Promise<CompanyComparison[]> => {
+    if (competitors.length === 0) return [];
+
+    const prompt = `
+Compare this startup idea with the following existing companies.
+
+STARTUP:
+Name: ${formData.name}
+Industry: ${formData.industry}
+Description: ${formData.description}
+Price: ${formData.price}
+Frequency: ${formData.frequency}
+
+COMPANIES:
+${competitors.map(company => `
+Company: ${company.name}
+Industry: ${company.industry}
+Solution: ${company.solution}
+Market gap: ${company.marketGap}
+`).join('\n')}
+
+For each company explain:
+1. Its business model based only on available information.
+2. Similarities with the startup.
+3. Differences between the two.
+4. Practical lessons the startup can learn.
+
+Return ONLY valid JSON:
+{
+  "comparisons": [
+    {
+      "companyName": "Company name",
+      "businessModel": "Brief explanation",
+      "similarities": ["Similarity 1", "Similarity 2"],
+      "differences": ["Difference 1", "Difference 2"],
+      "lessons": ["Lesson 1", "Lesson 2"]
+    }
+  ]
+}
+
+Include one result for each company. Do not invent company facts.
+`;
+
+    const response = await generateStartupAdvice(prompt);
+
+    const cleaned = response
+      .replace(/```json/gi, '')
+      .replace(/```/g, '')
+      .trim();
+
+    const start = cleaned.indexOf('{');
+    const end = cleaned.lastIndexOf('}');
+
+    if (start === -1 || end === -1) {
+      throw new Error('Invalid company comparison response.');
+    }
+
+    const parsed = JSON.parse(cleaned.slice(start, end + 1));
+
+    if (!Array.isArray(parsed.comparisons)) {
+      throw new Error('Company comparisons were not returned.');
+    }
+
+    return parsed.comparisons.slice(0, 3).map((item: any) => ({
+      companyName: String(item.companyName || 'Company'),
+      businessModel: String(item.businessModel || 'Not available.'),
+      similarities: Array.isArray(item.similarities)
+        ? item.similarities.slice(0, 3).map(String)
+        : [],
+      differences: Array.isArray(item.differences)
+        ? item.differences.slice(0, 3).map(String)
+        : [],
+      lessons: Array.isArray(item.lessons)
+        ? item.lessons.slice(0, 3).map(String)
+        : []
+    }));
+  };
+
+  // Generate launch plan, scorecard and company comparisons
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
@@ -99,15 +301,16 @@ export const StartupBuilder: React.FC = () => {
     setAnalysisError('');
     setSaveMessage('');
     setHasSaved(false);
+    setScorecard(null);
+    setCompanyComparisons([]);
 
     try {
-      // 1. Identify competitors
       const competitors = findCompetitors();
       setMatchedCompetitors(competitors);
 
-      // 2. Generate AI launch plan
       const competitorNames = competitors.map(company => company.name);
 
+      // Generate launch plan
       const plan = await generateLaunchPlan(
         name,
         industry,
@@ -124,21 +327,44 @@ export const StartupBuilder: React.FC = () => {
       }
 
       setLaunchPlan(plan);
+
+      // Generate scorecard
+      try {
+        const generatedScorecard = await generateScorecard(
+          competitors,
+          plan
+        );
+        setScorecard(generatedScorecard);
+      } catch (scoreError) {
+        console.error('Scorecard generation failed:', scoreError);
+        setScorecard(null);
+      }
+
+      // Generate company comparisons
+      try {
+        const comparisons = await generateCompanyComparisons(competitors);
+        setCompanyComparisons(comparisons);
+      } catch (comparisonError) {
+        console.error('Company comparison failed:', comparisonError);
+        setCompanyComparisons([]);
+      }
+
       setStep('analysis');
 
     } catch (error) {
       console.error('Launch plan generation failed:', error);
+
       setAnalysisError(
         'Could not generate your launch plan. Please check your connection and try again.'
       );
+
     } finally {
       setLoading(false);
     }
   };
 
-  // Save Startup Idea to Supabase
+  // Save startup idea, scorecard and comparisons to Supabase
   const handleSaveIdea = async () => {
-    // Prevent duplicate or simultaneous requests.
     if (savingLock.current || hasSaved) return;
 
     if (!user) {
@@ -167,13 +393,13 @@ export const StartupBuilder: React.FC = () => {
             price: formData.price,
             frequency: formData.frequency,
             launchPlan,
-            competitors: matchedCompetitors.map(company => company.name)
+            competitors: matchedCompetitors.map(company => company.name),
+            scorecard,
+            companyComparisons
           }
         });
 
-      if (error) {
-        throw error;
-      }
+      if (error) throw error;
 
       setHasSaved(true);
       setSaveMessage('Your startup idea has been saved successfully!');
@@ -191,6 +417,7 @@ export const StartupBuilder: React.FC = () => {
     }
   };
 
+  // White Space Matrix position
   const renderMatrixPosition = () => {
     const isHighPrice =
       formData.price === 'High' || formData.price === 'Medium';
@@ -239,12 +466,10 @@ export const StartupBuilder: React.FC = () => {
     return (
       <div className="max-w-2xl mx-auto animate-fade-in pb-12">
         <div className="bg-earth-100 rounded-2xl shadow-sm border border-earth-300 overflow-hidden">
-
           <div className="bg-taupe-900 p-8 text-earth-100">
             <h2 className="text-2xl font-bold font-serif mb-2">
               Build Your 2026 Startup
             </h2>
-
             <p className="text-earth-300">
               Validate your idea against the "Market Gap" framework.
               We check for economic viability (White Space) and AI-readiness (GEO).
@@ -252,12 +477,10 @@ export const StartupBuilder: React.FC = () => {
           </div>
 
           <form onSubmit={handleSubmit} className="p-8 space-y-6">
-
             <div>
               <label className="block text-sm font-bold text-taupe-900 mb-2">
                 Startup Name
               </label>
-
               <input
                 name="name"
                 value={formData.name}
@@ -269,12 +492,10 @@ export const StartupBuilder: React.FC = () => {
             </div>
 
             <div className="grid grid-cols-2 gap-6">
-
               <div>
                 <label className="block text-sm font-bold text-taupe-900 mb-2">
                   Industry
                 </label>
-
                 <select
                   name="industry"
                   value={formData.industry}
@@ -295,7 +516,6 @@ export const StartupBuilder: React.FC = () => {
               </div>
 
               <div className="col-span-2 grid grid-cols-2 gap-6 p-4 bg-earth-200 rounded-xl border border-earth-300">
-
                 <div className="col-span-2 text-xs font-bold text-taupe-800 uppercase tracking-wider mb-[-10px]">
                   White Space Mapping
                 </div>
@@ -304,7 +524,6 @@ export const StartupBuilder: React.FC = () => {
                   <label className="block text-sm font-bold text-taupe-900 mb-2">
                     Price Point
                   </label>
-
                   <select
                     name="price"
                     value={formData.price}
@@ -321,7 +540,6 @@ export const StartupBuilder: React.FC = () => {
                   <label className="block text-sm font-bold text-taupe-900 mb-2">
                     Frequency
                   </label>
-
                   <select
                     name="frequency"
                     value={formData.frequency}
@@ -343,7 +561,6 @@ export const StartupBuilder: React.FC = () => {
                     </span>
                   </div>
                 )}
-
               </div>
             </div>
 
@@ -351,7 +568,6 @@ export const StartupBuilder: React.FC = () => {
               <label className="block text-sm font-bold text-taupe-900 mb-2">
                 The Problem (Painkiller Test)
               </label>
-
               <textarea
                 name="description"
                 value={formData.description}
@@ -392,7 +608,7 @@ export const StartupBuilder: React.FC = () => {
                     <path
                       className="opacity-75"
                       fill="currentColor"
-                      d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
+                      d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l-2.647-2.647z"
                     />
                   </svg>
                   Running Framework Analysis...
@@ -401,7 +617,6 @@ export const StartupBuilder: React.FC = () => {
                 'Analyze Economic Viability'
               )}
             </button>
-
           </form>
         </div>
       </div>
@@ -411,20 +626,17 @@ export const StartupBuilder: React.FC = () => {
   // ANALYSIS SCREEN
   return (
     <div className="animate-fade-in space-y-8 pb-12">
-
       <div className="flex justify-between items-center">
         <div>
           <h2 className="text-2xl font-bold font-serif text-taupe-900">
             Framework Results: {formData.name}
           </h2>
-
           <p className="text-taupe-800 text-sm">
             2026 Strategic Audit
           </p>
         </div>
 
         <div className="flex items-center gap-3">
-
           <button
             type="button"
             onClick={handleSaveIdea}
@@ -447,12 +659,13 @@ export const StartupBuilder: React.FC = () => {
               setHasSaved(false);
               setLaunchPlan('');
               setMatchedCompetitors([]);
+              setScorecard(null);
+              setCompanyComparisons([]);
             }}
             className="text-taupe-900 font-medium hover:underline"
           >
             New Analysis
           </button>
-
         </div>
       </div>
 
@@ -468,18 +681,200 @@ export const StartupBuilder: React.FC = () => {
         </p>
       )}
 
+      {/* STARTUP VS EXISTING COMPANIES */}
+      <div className="bg-earth-100 rounded-2xl border border-earth-300 shadow-sm p-6 space-y-5">
+        <div>
+          <h3 className="text-xl font-bold font-serif text-taupe-900">
+            Startup vs. Successful Companies
+          </h3>
+          <p className="text-sm text-taupe-600 mt-1">
+            Learn from existing businesses and identify where your idea can stand apart.
+          </p>
+        </div>
+
+        {companyComparisons.length > 0 ? (
+          <div className="grid md:grid-cols-2 gap-5">
+            {companyComparisons.map((comparison, index) => (
+              <div
+                key={`${comparison.companyName}-${index}`}
+                className="bg-white rounded-xl border border-earth-300 p-5 space-y-4"
+              >
+                <h4 className="text-lg font-bold text-taupe-900">
+                  {formData.name} vs. {comparison.companyName}
+                </h4>
+
+                <div>
+                  <p className="text-xs font-bold uppercase text-taupe-500 mb-1">
+                    Business Model
+                  </p>
+                  <p className="text-sm text-taupe-800">
+                    {comparison.businessModel}
+                  </p>
+                </div>
+
+                <div>
+                  <p className="text-sm font-bold text-emerald-800 mb-2">
+                    Similarities
+                  </p>
+                  <ul className="space-y-1 text-sm text-taupe-800">
+                    {comparison.similarities.map((item, i) => (
+                      <li key={i}>✓ {item}</li>
+                    ))}
+                  </ul>
+                </div>
+
+                <div>
+                  <p className="text-sm font-bold text-blue-800 mb-2">
+                    Key Differences
+                  </p>
+                  <ul className="space-y-1 text-sm text-taupe-800">
+                    {comparison.differences.map((item, i) => (
+                      <li key={i}>• {item}</li>
+                    ))}
+                  </ul>
+                </div>
+
+                <div className="bg-earth-200 rounded-lg p-3">
+                  <p className="text-sm font-bold text-taupe-900 mb-2">
+                    Lessons to Apply
+                  </p>
+                  <ul className="space-y-1 text-sm text-taupe-800">
+                    {comparison.lessons.map((item, i) => (
+                      <li key={i}>→ {item}</li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="text-sm text-taupe-600">
+            No sufficiently relevant companies were found in the current database for comparison.
+          </p>
+        )}
+
+        <p className="text-xs text-taupe-500">
+          AI-generated comparisons based on your startup details and available company database information.
+        </p>
+      </div>
+
+      {/* VISUAL STARTUP IDEA SCORECARD */}
+      {scorecard && (
+        <div className="bg-earth-100 rounded-2xl border border-earth-300 shadow-sm p-6 space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+            <div>
+              <h3 className="text-xl font-bold font-serif text-taupe-900">
+                Startup Idea Scorecard
+              </h3>
+              <p className="text-sm text-taupe-600 mt-1">
+                AI-powered assessment across six business dimensions
+              </p>
+            </div>
+
+            <div className="flex items-center gap-3">
+              <div className="text-right">
+                <p className="text-xs text-taupe-600">Overall Score</p>
+                <p className="text-3xl font-bold text-taupe-900">
+                  {scorecard.overallScore}/100
+                </p>
+              </div>
+              <div className="w-14 h-14 rounded-full border-4 border-emerald-600 flex items-center justify-center text-emerald-700 font-bold">
+                {scorecard.overallScore}%
+              </div>
+            </div>
+          </div>
+
+          <div className="grid sm:grid-cols-2 gap-x-8 gap-y-5">
+            {([
+              ['Market Opportunity', scorecard.marketOpportunity],
+              ['Problem-Solution Fit', scorecard.problemSolutionFit],
+              ['Competitive Positioning', scorecard.competition],
+              ['Revenue Potential', scorecard.revenuePotential],
+              ['Scalability', scorecard.scalability],
+              ['Execution Feasibility', scorecard.executionFeasibility]
+            ] as [string, number][]).map(([label, score]) => (
+              <div key={label}>
+                <div className="flex justify-between text-sm mb-2">
+                  <span className="font-semibold text-taupe-800">
+                    {label}
+                  </span>
+                  <span className="font-bold text-taupe-900">
+                    {score}/100
+                  </span>
+                </div>
+
+                <div
+                  className="h-2.5 rounded-full bg-earth-300 overflow-hidden"
+                  role="progressbar"
+                  aria-label={label}
+                  aria-valuenow={score}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                >
+                  <div
+                    className="h-full rounded-full bg-emerald-700 transition-all duration-500"
+                    style={{ width: `${score}%` }}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="bg-earth-200 rounded-xl p-4">
+            <h4 className="font-bold text-taupe-900 mb-2">
+              Strategic Verdict
+            </h4>
+            <p className="text-sm text-taupe-800 leading-relaxed">
+              {scorecard.verdict}
+            </p>
+          </div>
+
+          <div className="grid sm:grid-cols-2 gap-4">
+            <div className="bg-white border border-earth-300 rounded-xl p-4">
+              <h4 className="font-bold text-emerald-800 mb-3">
+                Key Strengths
+              </h4>
+              <ul className="space-y-2 text-sm text-taupe-800">
+                {scorecard.strengths.map((item, index) => (
+                  <li key={index}>✓ {item}</li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="bg-white border border-earth-300 rounded-xl p-4">
+              <h4 className="font-bold text-amber-800 mb-3">
+                Areas to Improve
+              </h4>
+              <ul className="space-y-2 text-sm text-taupe-800">
+                {scorecard.improvements.map((item, index) => (
+                  <li key={index}>• {item}</li>
+                ))}
+              </ul>
+            </div>
+          </div>
+
+          <p className="text-xs text-taupe-500">
+            Scores are AI-generated preliminary assessments, not verified
+            market research or guarantees of business success.
+          </p>
+        </div>
+      )}
+
+      {!scorecard && (
+        <p className="text-xs text-taupe-500">
+          The scorecard could not be generated for this analysis. Your launch plan is still available.
+        </p>
+      )}
+
       <div className="grid lg:grid-cols-3 gap-8">
-
-        {/* Left Column: Visual Frameworks */}
+        {/* LEFT COLUMN: VISUAL FRAMEWORKS */}
         <div className="lg:col-span-1 space-y-6">
-
-          {/* White Space Matrix Card */}
+          {/* WHITE SPACE MATRIX */}
           <div className="bg-earth-100 p-6 rounded-xl border border-earth-300 shadow-sm">
             <div className="mb-4">
               <h3 className="text-sm font-bold text-taupe-900 uppercase tracking-wider mb-1">
                 White Space Mapping
               </h3>
-
               <p className="text-xs text-taupe-800">
                 Economic Position based on Price vs. Freq
               </p>
@@ -498,13 +893,12 @@ export const StartupBuilder: React.FC = () => {
             </div>
           </div>
 
-          {/* GEO Strategy Card */}
+          {/* GEO STRATEGY */}
           <div className="bg-earth-500 p-6 rounded-xl border border-earth-400">
             <div className="flex items-center mb-3">
               <div className="w-8 h-8 rounded-full bg-taupe-900 text-earth-100 flex items-center justify-center mr-3 font-bold">
                 AI
               </div>
-
               <h3 className="font-bold text-taupe-900 text-sm uppercase">
                 GEO Strategy
               </h3>
@@ -519,7 +913,7 @@ export const StartupBuilder: React.FC = () => {
             </div>
           </div>
 
-          {/* Competitors */}
+          {/* COMPETITORS */}
           <div className="bg-earth-100 p-6 rounded-xl border border-earth-300 shadow-sm">
             <h3 className="text-sm font-bold text-taupe-800 uppercase tracking-wider mb-4 flex items-center">
               <span className="w-2 h-2 rounded-full bg-taupe-400 mr-2"></span>
@@ -542,24 +936,21 @@ export const StartupBuilder: React.FC = () => {
               </div>
             ) : (
               <p className="text-sm text-taupe-500 italic">
-                No direct billion-dollar competitors found in database.
+                No direct competitors found in database.
               </p>
             )}
           </div>
-
         </div>
 
-        {/* Right Column: AI Plan */}
+        {/* RIGHT COLUMN: AI LAUNCH PLAN */}
         <div className="lg:col-span-2">
           <div className="bg-earth-100 rounded-xl border border-earth-300 shadow-sm overflow-hidden h-full flex flex-col">
-
             <div className="bg-taupe-900 p-6 text-earth-100 border-b border-taupe-800">
               <div className="flex items-center justify-between">
                 <div>
                   <h3 className="font-bold text-lg font-serif">
                     Strategic Launch Blueprint
                   </h3>
-
                   <p className="text-xs text-earth-400">
                     Powered by Gemini • {new Date().getFullYear()} Edition
                   </p>
@@ -569,7 +960,6 @@ export const StartupBuilder: React.FC = () => {
                   <span className="px-2 py-1 bg-emerald-900/50 text-emerald-200 text-xs rounded border border-emerald-800">
                     Painkiller Test
                   </span>
-
                   <span className="px-2 py-1 bg-blue-900/50 text-blue-200 text-xs rounded border border-blue-800">
                     GEO Ready
                   </span>
@@ -584,10 +974,8 @@ export const StartupBuilder: React.FC = () => {
                 </div>
               </div>
             </div>
-
           </div>
         </div>
-
       </div>
     </div>
   );

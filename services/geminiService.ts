@@ -2,7 +2,15 @@
 import { supabase } from './supabase';
 import { CompanyData } from '../types';
 
-async function callGemini(action: string, payload: Record<string, unknown>): Promise<string> {
+export type AdvisorHistoryMessage = {
+  role: 'user' | 'model';
+  text: string;
+};
+
+async function callGemini(
+  action: string,
+  payload: Record<string, unknown>
+): Promise<string> {
   const { data, error } = await supabase.functions.invoke('gemini-proxy', {
     body: { action, ...payload },
   });
@@ -21,13 +29,18 @@ async function callGemini(action: string, payload: Record<string, unknown>): Pro
 
 export const generateStartupAdvice = async (
   query: string,
-  context?: string
+  context?: string,
+  conversationHistory: AdvisorHistoryMessage[] = []
 ): Promise<string> => {
   try {
-    return await callGemini('startup-advice', { query, context });
+    return await callGemini('startup-advice', {
+      query,
+      context,
+      conversationHistory,
+    });
   } catch (error) {
     console.error('Startup Advice Error:', error);
-    return 'Unable to generate startup advice. Please try again.';
+    throw error;
   }
 };
 

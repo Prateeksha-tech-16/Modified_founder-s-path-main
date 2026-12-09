@@ -1,117 +1,218 @@
+
 import React from 'react';
 import { COMPANIES } from '../constants';
 
 export const Analytics: React.FC = () => {
-  // Data Processing
+  // Convert funding strings into approximate millions for comparison.
+  const parseFunding = (funding: string): number => {
+    const value = String(funding || '').replace(/,/g, '');
+    const number = parseFloat(value.replace(/[^0-9.]/g, ''));
+
+    if (!Number.isFinite(number)) return 0;
+
+    if (/B|b|billion/i.test(value)) return number * 1000;
+    if (/M|m|million/i.test(value)) return number;
+    if (/K|k|thousand/i.test(value)) return number / 1000;
+
+    return number;
+  };
+
+  // Industry distribution
   const industryCounts: Record<string, number> = {};
-  COMPANIES.forEach(c => {
-    const mainIndustry = c.industry.split(' / ')[0];
-    industryCounts[mainIndustry] = (industryCounts[mainIndustry] || 0) + 1;
+
+  COMPANIES.forEach((company) => {
+    const industry = company.industry.split(' / ')[0].trim();
+    industryCounts[industry] = (industryCounts[industry] || 0) + 1;
   });
 
-  const fundingData = COMPANIES.map(c => {
-    // Parse funding string to number (simplified for visualization)
-    let amount = 0;
-    if (c.funding.includes('B')) amount = parseFloat(c.funding) * 1000;
-    else if (c.funding.includes('M')) amount = parseFloat(c.funding);
-    return { name: c.name, amount, display: c.funding };
-  }).sort((a, b) => b.amount - a.amount);
+  const industryData = Object.entries(industryCounts)
+    .map(([name, count]) => ({
+      name,
+      count,
+      percentage: Math.round((count / Math.max(COMPANIES.length, 1)) * 100)
+    }))
+    .sort((a, b) => b.count - a.count);
 
-  const maxFunding = Math.max(...fundingData.map(d => d.amount));
+  // Funding distribution
+  const fundingData = COMPANIES
+    .map((company) => ({
+      name: company.name,
+      amount: parseFunding(company.funding),
+      display: company.funding
+    }))
+    .filter((company) => company.amount > 0)
+    .sort((a, b) => b.amount - a.amount);
+
+  const topFunding = fundingData.slice(0, 8);
+  const maxFunding = Math.max(...topFunding.map((item) => item.amount), 1);
+
+  const totalIndustries = Object.keys(industryCounts).length;
+  const companiesWithFunding = fundingData.length;
+
+  const topIndustry = industryData[0];
 
   return (
-    <div className="space-y-6 animate-fade-in">
-      
-      {/* Top Stats Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        <div className="bg-earth-500 p-6 rounded-xl shadow-sm">
-          <p className="text-sm font-medium text-taupe-800 uppercase tracking-wider opacity-70">Total Companies Tracked</p>
-          <p className="text-4xl font-serif text-taupe-900 mt-2">{COMPANIES.length}</p>
-          <div className="mt-2 text-xs text-taupe-900 font-medium flex items-center">
-            <svg className="w-3 h-3 mr-1" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" /></svg>
-            Database Growing
-          </div>
-        </div>
-        <div className="bg-earth-500 p-6 rounded-xl shadow-sm">
-          <p className="text-sm font-medium text-taupe-800 uppercase tracking-wider opacity-70">Avg. Funding Raised</p>
-          <p className="text-4xl font-serif text-taupe-900 mt-2">$6.3B</p>
-          <div className="mt-2 text-xs text-taupe-800 font-medium opacity-60"> Across unicorn dataset</div>
-        </div>
-        <div className="bg-earth-500 p-6 rounded-xl shadow-sm">
-          <p className="text-sm font-medium text-taupe-800 uppercase tracking-wider opacity-70">Dominant Model</p>
-          <p className="text-4xl font-serif text-taupe-900 mt-2">Freemium</p>
-          <div className="mt-2 text-xs text-taupe-900 font-medium">Used by 62% of listed</div>
-        </div>
+    <div className="space-y-6 animate-fade-in pb-10">
+
+      {/* Dashboard Heading */}
+      <div>
+        <h2 className="text-2xl font-serif font-bold text-taupe-900">
+          Startup Analytics
+        </h2>
+        <p className="text-sm text-taupe-700 mt-1">
+          Explore industry patterns and funding trends across your company database.
+        </p>
       </div>
 
+      {/* Summary Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+
+        <div className="bg-earth-500 p-6 rounded-2xl shadow-sm">
+          <p className="text-sm text-taupe-800 uppercase tracking-wider">
+            Companies Tracked
+          </p>
+          <p className="text-4xl font-serif text-taupe-900 mt-3">
+            {COMPANIES.length}
+          </p>
+          <p className="text-xs text-taupe-700 mt-2">
+            Companies in your database
+          </p>
+        </div>
+
+        <div className="bg-earth-500 p-6 rounded-2xl shadow-sm">
+          <p className="text-sm text-taupe-800 uppercase tracking-wider">
+            Industries Covered
+          </p>
+          <p className="text-4xl font-serif text-taupe-900 mt-3">
+            {totalIndustries}
+          </p>
+          <p className="text-xs text-taupe-700 mt-2">
+            Distinct industry categories
+          </p>
+        </div>
+
+        <div className="bg-earth-500 p-6 rounded-2xl shadow-sm">
+          <p className="text-sm text-taupe-800 uppercase tracking-wider">
+            Funding Records
+          </p>
+          <p className="text-4xl font-serif text-taupe-900 mt-3">
+            {companiesWithFunding}
+          </p>
+          <p className="text-xs text-taupe-700 mt-2">
+            Companies with readable funding figures
+          </p>
+        </div>
+
+      </div>
+
+      {/* Charts */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        
-        {/* Industry Distribution Chart */}
-        <div className="bg-earth-100 p-6 rounded-xl border border-earth-300 shadow-sm">
-          <h3 className="text-xl font-serif text-taupe-900 mb-6">Industry Distribution</h3>
-          <div className="flex flex-col space-y-4">
-            {Object.entries(industryCounts).map(([industry, count]) => {
-              const percentage = Math.round((count / COMPANIES.length) * 100);
-              return (
-                <div key={industry}>
-                  <div className="flex justify-between text-sm mb-1">
-                    <span className="font-medium text-taupe-900">{industry}</span>
-                    <span className="text-taupe-800">{count} Companies ({percentage}%)</span>
+
+        {/* Industry Chart */}
+        <div className="bg-earth-100 p-6 rounded-2xl border border-earth-300 shadow-sm">
+          <h3 className="text-xl font-serif text-taupe-900">
+            Industry Distribution
+          </h3>
+          <p className="text-xs text-taupe-600 mt-1 mb-6">
+            Number of companies in each industry
+          </p>
+
+          <div className="space-y-5">
+            {industryData.map((item) => (
+              <div key={item.name}>
+                <div className="flex justify-between items-center text-sm mb-2">
+                  <span className="font-medium text-taupe-900">
+                    {item.name}
+                  </span>
+                  <span className="text-taupe-700">
+                    {item.count} ({item.percentage}%)
+                  </span>
+                </div>
+
+                <div className="w-full h-3 bg-earth-300 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-taupe-900 rounded-full transition-all duration-700"
+                    style={{ width: `${item.percentage}%` }}
+                    title={`${item.count} companies`}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Funding Chart */}
+        <div className="bg-earth-100 p-6 rounded-2xl border border-earth-300 shadow-sm">
+          <h3 className="text-xl font-serif text-taupe-900">
+            Top Funded Companies
+          </h3>
+          <p className="text-xs text-taupe-600 mt-1 mb-6">
+            Highest reported funding figures in your database
+          </p>
+
+          {topFunding.length > 0 ? (
+            <div className="space-y-5">
+              {topFunding.map((item) => (
+                <div key={item.name}>
+                  <div className="flex justify-between gap-3 text-sm mb-2">
+                    <span className="font-medium text-taupe-900 truncate">
+                      {item.name}
+                    </span>
+                    <span className="text-taupe-700 shrink-0">
+                      {item.display}
+                    </span>
                   </div>
-                  <div className="w-full bg-earth-300 rounded-full h-2">
-                    <div 
-                      className="bg-taupe-900 h-2 rounded-full" 
-                      style={{ width: `${percentage}%` }}
-                    ></div>
+
+                  <div className="w-full h-4 bg-earth-300 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-taupe-900 rounded-full transition-all duration-700"
+                      style={{
+                        width: `${(item.amount / maxFunding) * 100}%`
+                      }}
+                      title={item.display}
+                    />
                   </div>
                 </div>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Funding Bar Chart */}
-        <div className="bg-earth-100 p-6 rounded-xl border border-earth-300 shadow-sm">
-          <h3 className="text-xl font-serif text-taupe-900 mb-6">Capital Raised Comparison</h3>
-          <div className="space-y-3">
-             {fundingData.map((d) => (
-               <div key={d.name} className="flex items-center text-sm">
-                 <div className="w-24 font-medium text-taupe-900 truncate">{d.name}</div>
-                 <div className="flex-1 mx-3">
-                    <div className="w-full bg-earth-300 rounded-r-full h-6 relative group">
-                      <div 
-                        className="bg-taupe-900 h-6 rounded-r-full transition-all duration-500 flex items-center justify-end pr-2 text-xs text-white font-bold"
-                        style={{ width: `${(d.amount / maxFunding) * 100}%` }}
-                      >
-                      </div>
-                      {/* Tooltip */}
-                      <div className="absolute top-0 left-0 h-full w-full opacity-0 group-hover:opacity-100 flex items-center pl-2 transition-opacity">
-                        <span className="text-xs font-semibold text-taupe-900 bg-earth-100 px-1 rounded border border-earth-300">{d.display}</span>
-                      </div>
-                    </div>
-                 </div>
-               </div>
-             ))}
-          </div>
-          <p className="text-xs text-taupe-800 mt-4 text-right opacity-60">* Logarithmic scale representation approx.</p>
+              ))}
+            </div>
+          ) : (
+            <p className="text-sm text-taupe-600">
+              No readable funding records are available.
+            </p>
+          )}
         </div>
 
       </div>
 
-      {/* Insight Card */}
-      <div className="bg-taupe-900 text-earth-100 p-8 rounded-2xl shadow-lg relative overflow-hidden">
-        <div className="absolute top-0 right-0 w-64 h-64 bg-taupe-800 rounded-full mix-blend-overlay filter blur-3xl opacity-20 -translate-y-1/2 translate-x-1/2"></div>
-        <div className="relative z-10">
-          <h3 className="text-2xl font-serif mb-3">Key Insight: The "PLG" Shift</h3>
-          <p className="text-earth-300 max-w-3xl leading-relaxed font-light">
-            Data analysis shows a shift from Sales-Led Growth (Uber, Airbnb) to Product-Led Growth (Slack, Zoom, Dropbox). 
-            Modern startups in 2024-2026 are finding success by minimizing initial friction and allowing the product to sell itself before hiring sales teams.
+      {/* Industry Leader */}
+      {topIndustry && (
+        <div className="bg-taupe-900 text-earth-100 p-7 rounded-2xl shadow-lg">
+          <p className="text-xs uppercase tracking-widest text-earth-300">
+            Database Insight
           </p>
-          <button className="mt-6 px-6 py-3 bg-earth-100 text-taupe-900 font-bold rounded-xl hover:bg-white transition-colors text-sm uppercase tracking-wider">
-            Read Deep Dive
-          </button>
+
+          <h3 className="text-2xl font-serif mt-3">
+            {topIndustry.name} leads your dataset
+          </h3>
+
+          <p className="text-sm text-earth-200 mt-3 leading-relaxed">
+            {topIndustry.name} has {topIndustry.count} companies,
+            representing {topIndustry.percentage}% of the companies
+            currently tracked in Founder&apos;s Path.
+          </p>
         </div>
+      )}
+
+      {/* Data Note */}
+      <div className="bg-earth-100 border border-earth-300 rounded-xl p-4">
+        <p className="text-xs text-taupe-700 leading-relaxed">
+          <strong>Data note:</strong> These charts are calculated from the
+          companies currently available in your database. Funding figures
+          are approximate and use the units supplied in the original records.
+          They should not be treated as audited financial data.
+        </p>
       </div>
+
     </div>
   );
 };
