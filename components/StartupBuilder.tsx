@@ -1,5 +1,6 @@
 
 import React, { useRef, useState } from 'react';
+import ReactMarkdown from 'react-markdown';
 import { COMPANIES } from '../constants';
 import {
   generateLaunchPlan,
@@ -55,14 +56,15 @@ export const StartupBuilder: React.FC = () => {
   const [analysisError, setAnalysisError] = useState('');
 
   const savingLock = useRef(false);
+const handleExportPDF = () => {
+  window.print();
+};
 
-  const isDeadZone =
-    formData.price === 'Low' &&
-    (formData.frequency === 'Once' || formData.frequency === 'Monthly');
 
-  const isUnicornZone =
-    formData.price === 'High' &&
-    (formData.frequency === 'Daily' || formData.frequency === 'Weekly');
+  const isHighPrice = formData.price === 'High';
+const isHighFreq = ['Daily', 'Weekly'].includes(formData.frequency);
+const isUnicornZone = isHighPrice && isHighFreq;
+const isDeadZone = !isHighPrice && !isHighFreq;
 
   const handleInputChange = (
     e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>
@@ -75,10 +77,10 @@ export const StartupBuilder: React.FC = () => {
 
   // Find relevant companies from the existing database
   const findCompetitors = () => {
-    const searchTerms = [
-      ...formData.industry.toLowerCase().split(' '),
-      ...formData.description.toLowerCase().split(' ')
-    ].filter(word => word.length > 3);
+    const ignore = ['with', 'without', 'that', 'this', 'from', 'they', 'their', 'have'];
+const searchTerms = [...new Set<string>(
+  `${formData.industry} ${formData.description}`.toLowerCase().match(/[a-z]+/g) ?? []
+)].filter(w => w.length > 3 && !ignore.includes(w));
 
     return COMPANIES.map(company => {
       let score = 0;
@@ -93,13 +95,12 @@ export const StartupBuilder: React.FC = () => {
         score += 10;
       }
 
-      searchTerms.forEach(term => {
-        if (companyText.includes(term)) score += 1;
-      });
+      const companyWords = new Set(companyText.match(/[a-z]+/g) ?? []);
+searchTerms.forEach(term => { if (companyWords.has(term)) score += 1; });
 
       return { company, score };
     })
-      .filter(item => item.score > 0)
+      .filter(item => item.score >= 3)
       .sort((a, b) => b.score - a.score)
       .slice(0, 3)
       .map(item => item.company);
@@ -433,7 +434,7 @@ Include one result for each company. Do not invent company facts.
     if (!isHighPrice && !isHighFreq) gridArea = 'bottom-left';
 
     return (
-      <div className="relative w-full aspect-square bg-slate-100 rounded-lg border border-slate-300 p-4 grid grid-cols-2 grid-rows-2 gap-1">
+      <div className="relative w-full aspect-square bg-slate-100 rounded-lg border border-slate-300 p-4 grid grid-cols-2 grid-rows-2 gap-1 max-w-xs mx-auto">
         <div className="absolute -left-6 top-1/2 -translate-y-1/2 -rotate-90 text-xs font-bold text-slate-400 tracking-widest">
           PRICE
         </div>
@@ -636,7 +637,16 @@ Include one result for each company. Do not invent company facts.
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 print:hidden ">
+          
+<button
+  type="button"
+  onClick={handleExportPDF}
+  className="px-5 py-2 bg-taupe-900 text-white rounded-xl font-medium hover:bg-black"
+>
+  Download PDF
+</button>
+
           <button
             type="button"
             onClick={handleSaveIdea}
@@ -697,7 +707,7 @@ Include one result for each company. Do not invent company facts.
             {companyComparisons.map((comparison, index) => (
               <div
                 key={`${comparison.companyName}-${index}`}
-                className="bg-white rounded-xl border border-earth-300 p-5 space-y-4"
+                className="bg-white rounded-xl border border-earth-300 p-5 break-inside-avoid space-y-4"
               >
                 <h4 className="text-lg font-bold text-taupe-900">
                   {formData.name} vs. {comparison.companyName}
@@ -760,7 +770,7 @@ Include one result for each company. Do not invent company facts.
 
       {/* VISUAL STARTUP IDEA SCORECARD */}
       {scorecard && (
-        <div className="bg-earth-100 rounded-2xl border border-earth-300 shadow-sm p-6 space-y-6">
+        <div className="bg-earth-100 rounded-2xl border border-earth-300 shadow-sm p-6 space-y-6 break-inside-avoid">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
             <div>
               <h3 className="text-xl font-bold font-serif text-taupe-900">
@@ -866,13 +876,13 @@ Include one result for each company. Do not invent company facts.
         </p>
       )}
 
-      <div className="grid lg:grid-cols-3 gap-8">
+      <div className="grid lg:grid-cols-3 gap-8 grid-cols-1 print:block ">
         {/* LEFT COLUMN: VISUAL FRAMEWORKS */}
-        <div className="lg:col-span-1 space-y-6">
+        <div className="lg:col-span-1 space-y-6 min-w-0 print:block">
           {/* WHITE SPACE MATRIX */}
-          <div className="bg-earth-100 p-6 rounded-xl border border-earth-300 shadow-sm">
+          <div className="bg-earth-100 p-6 rounded-xl border border-earth-300 shadow-sm break-inside-avoid">
             <div className="mb-4">
-              <h3 className="text-sm font-bold text-taupe-900 uppercase tracking-wider mb-1">
+              <h3 className="text-sm font-bold text-taupe-900 uppercase tracking-wider mb-1 break-inside-avoid">
                 White Space Mapping
               </h3>
               <p className="text-xs text-taupe-800">
@@ -894,7 +904,7 @@ Include one result for each company. Do not invent company facts.
           </div>
 
           {/* GEO STRATEGY */}
-          <div className="bg-earth-500 p-6 rounded-xl border border-earth-400">
+          <div className="bg-earth-500 p-6 rounded-xl border border-earth-400 break-inside-avoid">
             <div className="flex items-center mb-3">
               <div className="w-8 h-8 rounded-full bg-taupe-900 text-earth-100 flex items-center justify-center mr-3 font-bold">
                 AI
@@ -914,9 +924,9 @@ Include one result for each company. Do not invent company facts.
           </div>
 
           {/* COMPETITORS */}
-          <div className="bg-earth-100 p-6 rounded-xl border border-earth-300 shadow-sm">
-            <h3 className="text-sm font-bold text-taupe-800 uppercase tracking-wider mb-4 flex items-center">
-              <span className="w-2 h-2 rounded-full bg-taupe-400 mr-2"></span>
+          <div className="bg-earth-100 p-6 rounded-xl border border-earth-300 shadow-sm break-inside-avoid">
+            <h3 className="text-sm font-bold text-taupe-800 uppercase tracking-wider mb-4 flex items-center break-inside-avoid">
+              <span className="w-2 h-2 rounded-full bg-taupe-400 mr-2 break-inside-avoid"></span>
               Incumbents
             </h3>
 
@@ -928,7 +938,7 @@ Include one result for each company. Do not invent company facts.
                     className="text-sm text-taupe-900 border-b border-earth-300 last:border-0 pb-2 last:pb-0"
                   >
                     <span className="font-bold">{comp.name}</span>
-                    <span className="block text-xs text-taupe-600 truncate">
+                    <span className="block text-xs text-taupe-600 truncate print:whitespace-normal">
                       {comp.marketGap}
                     </span>
                   </div>
@@ -943,8 +953,8 @@ Include one result for each company. Do not invent company facts.
         </div>
 
         {/* RIGHT COLUMN: AI LAUNCH PLAN */}
-        <div className="lg:col-span-2">
-          <div className="bg-earth-100 rounded-xl border border-earth-300 shadow-sm overflow-hidden h-full flex flex-col">
+        <div className="lg:col-span-2 min-w-0">
+          <div className="bg-earth-100 rounded-xl border border-earth-300 shadow-sm overflow-hidden h-full flex flex-col print:block print:h-auto print:overflow-visible">
             <div className="bg-taupe-900 p-6 text-earth-100 border-b border-taupe-800">
               <div className="flex items-center justify-between">
                 <div>
@@ -966,17 +976,14 @@ Include one result for each company. Do not invent company facts.
                 </div>
               </div>
             </div>
-
             <div className="p-8 flex-grow">
-              <div className="prose prose-stone max-w-none text-sm text-taupe-900">
-                <div className="whitespace-pre-wrap leading-relaxed">
-                  {launchPlan}
-                </div>
+              <div className="prose prose-stone prose-sm max-w-none print:prose-sm">
+             <ReactMarkdown>{launchPlan}</ReactMarkdown>
+            </div>
               </div>
             </div>
           </div>
         </div>
       </div>
-    </div>
   );
 };

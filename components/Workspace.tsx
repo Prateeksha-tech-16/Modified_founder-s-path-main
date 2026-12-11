@@ -29,6 +29,10 @@ export const Workspace: React.FC = () => {
   const [error, setError] = useState('');
   const [activeTab, setActiveTab] = useState<'companies' | 'ideas'>('companies');
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [editingIdea, setEditingIdea] = useState<SavedIdea | null>(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [editDescription, setEditDescription] = useState('');
+  const [savingEdit, setSavingEdit] = useState(false);
 
   const fetchWorkspace = async () => {
     if (!user) {
@@ -98,6 +102,95 @@ export const Workspace: React.FC = () => {
       setDeletingId(null);
     }
   };
+
+  const handleEditIdea = (idea: SavedIdea) => {
+  const content =
+    typeof idea.content === 'object' && idea.content !== null
+      ? idea.content
+      : {};
+
+  setEditingIdea(idea);
+  setEditTitle(idea.title || '');
+  setEditDescription(content.description || '');
+};
+
+const handleUpdateIdea = async () => {
+  if (!editingIdea || !user) return;
+
+  if (!editTitle.trim() || !editDescription.trim()) {
+    alert('Please enter both startup name and problem description.');
+    return;
+  }
+
+  setSavingEdit(true);
+
+  try {
+    const updatedContent = {
+      ...(typeof editingIdea.content === 'object' && editingIdea.content !== null
+        ? editingIdea.content
+        : {}),
+      description: editDescription.trim()
+    };
+
+    const { error } = await supabase
+      .from('ideas')
+      .update({
+        title: editTitle.trim(),
+        content: updatedContent
+      })
+      .eq('id', editingIdea.id)
+      .eq('user_id', user.id);
+
+    if (error) throw error;
+
+    setSavedIdeas(previous =>
+      previous.map(idea =>
+        idea.id === editingIdea.id
+          ? {
+              ...idea,
+              title: editTitle.trim(),
+              content: updatedContent
+            }
+          : idea
+      )
+    );
+
+    setEditingIdea(null);
+    alert('Startup idea updated successfully.');
+  } catch (err: any) {
+    alert(err.message || 'Unable to update this startup idea.');
+  } finally {
+    setSavingEdit(false);
+  }
+};
+
+const handleDeleteIdea = async (idea: SavedIdea) => {
+  const confirmed = window.confirm(
+    `Permanently delete "${idea.title}"? This cannot be undone.`
+  );
+
+  if (!confirmed || !user) return;
+
+  setDeletingId(idea.id);
+
+  try {
+    const { error } = await supabase
+      .from('ideas')
+      .delete()
+      .eq('id', idea.id)
+      .eq('user_id', user.id);
+
+    if (error) throw error;
+
+    setSavedIdeas(previous =>
+      previous.filter(item => item.id !== idea.id)
+    );
+  } catch (err: any) {
+    alert(err.message || 'Unable to delete this startup idea.');
+  } finally {
+    setDeletingId(null);
+  }
+};
 
   const getIdeaPreview = (content: any): string => {
     if (!content) return 'No description available.';
@@ -332,12 +425,75 @@ export const Workspace: React.FC = () => {
                   <p className="text-xs text-taupe-600">
                     Saved on {new Date(idea.created_at).toLocaleDateString()}
                   </p>
-                </div>
+                  <div className="flex gap-3 mt-5">
+                  <button
+                   onClick={() => handleEditIdea(idea)}
+                   className="flex-1 bg-taupe-900 text-white py-2.5 rounded-xl text-sm font-semibold hover:bg-black"
+                   >
+                   Edit
+                   </button>
+
+                    <button
+                    onClick={() => handleDeleteIdea(idea)}
+                    disabled={deletingId === idea.id}
+                   className="flex-1 border border-red-300 text-red-700 py-2.5 rounded-xl text-sm font-semibold hover:bg-red-50 disabled:opacity-50"
+                   >
+                   {deletingId === idea.id ? 'Deleting...' : 'Delete'}
+                   </button>
+                   </div>
+                    </div>
               ))}
 
-            </div>
+                   </div>
           )}
         </section>
+      )}
+
+      {editingIdea && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-earth-100 rounded-2xl p-6 w-full max-w-lg shadow-xl">
+            <h2 className="text-2xl font-serif font-bold text-taupe-900 mb-5">
+              Edit Startup Idea
+            </h2>
+
+            <label className="block text-sm font-semibold text-taupe-900 mb-2">
+              Startup Name
+            </label>
+            <input
+              value={editTitle}
+              onChange={e => setEditTitle(e.target.value)}
+              className="w-full p-3 rounded-xl border border-earth-400 bg-white mb-4"
+            />
+
+            <label className="block text-sm font-semibold text-taupe-900 mb-2">
+              Problem Description
+            </label>
+            <textarea
+              value={editDescription}
+              onChange={e => setEditDescription(e.target.value)}
+              rows={5}
+              className="w-full p-3 rounded-xl border border-earth-400 bg-white resize-y"
+            />
+
+            <div className="flex gap-3 mt-5">
+              <button
+                onClick={() => setEditingIdea(null)}
+                disabled={savingEdit}
+                className="flex-1 border border-earth-400 py-3 rounded-xl font-semibold"
+              >
+                Cancel
+              </button>
+
+              <button
+                onClick={handleUpdateIdea}
+                disabled={savingEdit}
+                className="flex-1 bg-taupe-900 text-white py-3 rounded-xl font-semibold disabled:opacity-50"
+              >
+                {savingEdit ? 'Updating...' : 'Save Changes'}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
     </div>

@@ -21,9 +21,11 @@ export const AiAdvisor: React.FC = () => {
   const [isTyping, setIsTyping] = useState(false);
   const [startupContext, setStartupContext] = useState('');
   const [contextLoading, setContextLoading] = useState(true);
+  const [historyLoading, setHistoryLoading] = useState(true);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
+  
   useEffect(() => {
     const loadStartupContext = async () => {
       if (!user?.id) {
@@ -50,13 +52,8 @@ export const AiAdvisor: React.FC = () => {
             .limit(10)
         ]);
 
-        if (ideasResult.error) {
-          console.error('Unable to load saved ideas:', ideasResult.error);
-        }
-
-        if (companiesResult.error) {
-          console.error('Unable to load saved companies:', companiesResult.error);
-        }
+        if (ideasResult.error) console.error('Unable to load saved ideas:', ideasResult.error);
+        if (companiesResult.error) console.error('Unable to load saved companies:', companiesResult.error);
 
         const ideas = ideasResult.data || [];
         const companies = companiesResult.data || [];
@@ -64,22 +61,16 @@ export const AiAdvisor: React.FC = () => {
         const ideaContext = ideas.map((idea, index) => `
 Saved Startup Idea ${index + 1}
 Title: ${idea.title}
-Details: ${
-          typeof idea.content === 'string'
-            ? idea.content
-            : JSON.stringify(idea.content || {})
-        }
-        `).join('\n');
+Details: ${typeof idea.content === 'string' ? idea.content : JSON.stringify(idea.content || {})}
+`).join('\n');
 
         const companyContext = companies.map((company, index) => `
 Saved Company ${index + 1}
 Name: ${company.company_name}
-Details: ${
-          JSON.stringify(company.company_data || {})
-        }
-        `).join('\n');
+Details: ${JSON.stringify(company.company_data || {})}
+`).join('\n');
 
-        const combinedContext = `
+        setStartupContext(`
 The following information belongs to the currently logged-in user.
 
 ${ideaContext || 'No saved startup ideas were found.'}
@@ -88,9 +79,7 @@ ${companyContext || 'No bookmarked companies were found.'}
 
 Use these details only when relevant to the user's question.
 Do not invent missing information.
-        `.slice(0, 12000);
-
-        setStartupContext(combinedContext);
+        `.slice(0, 12000));
       } catch (error) {
         console.error('Startup context loading error:', error);
         setStartupContext('');
@@ -101,6 +90,56 @@ Do not invent missing information.
 
     loadStartupContext();
   }, [user?.id]);
+
+  useEffect(() => {
+    let isActive = true;
+
+    const loadChatHistory = async () => {
+      setHistoryLoading(true);
+
+      if (!user?.id) {
+        setHistoryLoading(false);
+        return;
+      }
+
+      try {
+        const { data, error } = await supabase
+          .from('chat_messages')
+          .select('id, role, content, created_at')
+          .eq('user_id', user.id)
+          .order('created_at', { ascending: false })
+          .limit(100);
+
+        if (error) throw error;
+        if (!isActive) return;
+
+        const savedMessages: ChatMessage[] = (data || [])
+          .reverse()
+          .filter(item => item.role === 'user' || item.role === 'model')
+          .map(item => ({
+            id: String(item.id),
+            role: item.role as ChatMessage['role'],
+            text: item.content,
+            timestamp: new Date(item.created_at)
+          }));
+
+        if (savedMessages.length > 0) {
+          setMessages(savedMessages);
+        }
+      } catch (error) {
+        console.error('Chat history loading error:', error);
+      } finally {
+        if (isActive) setHistoryLoading(false);
+      }
+    };
+
+    loadChatHistory();
+
+    return () => {
+      isActive = false;
+    };
+  }, [user?.id]);
+     
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -113,7 +152,7 @@ Do not invent missing information.
   const handleSend = async (e?: React.FormEvent) => {
     e?.preventDefault();
 
-    if (!input.trim() || isTyping) return;
+    if (!input.trim() || isTyping || contextLoading || historyLoading) return;
 
     const question = input.trim();
 
@@ -137,6 +176,19 @@ Do not invent missing information.
     setIsTyping(true);
 
     try {
+      if (user?.id) {
+  const { error: saveUserError } = await supabase
+    .from('chat_messages')
+    .insert({
+      user_id: user.id,
+      role: 'user',
+      content: question
+    });
+
+  if (saveUserError) {
+    console.error('Unable to save user message:', saveUserError);
+  }
+}
       const responseText = await generateStartupAdvice(
         question,
         startupContext,
@@ -151,6 +203,19 @@ Do not invent missing information.
       };
 
       setMessages(prev => [...prev, botMsg]);
+      if (user?.id) {
+  const { error: saveBotError } = await supabase
+    .from('chat_messages')
+    .insert({
+      user_id: user.id,
+      role: 'model',
+      content: responseText
+    });
+
+  if (saveBotError) {
+    console.error('Unable to save AI response:', saveBotError);
+  }
+}
     } catch (error) {
       console.error('AI Advisor error:', error);
 
@@ -245,7 +310,7 @@ Do not invent missing information.
 
             <button
               type="submit"
-              disabled={!input.trim() || isTyping || contextLoading}
+              disabled={!input.trim() || isTyping || contextLoading || historyLoading}
               className="bg-taupe-900 hover:bg-black disabled:opacity-50 disabled:cursor-not-allowed text-white px-6 py-3 rounded-xl font-bold transition-colors flex items-center shadow-md"
             >
               <span>Send</span>
